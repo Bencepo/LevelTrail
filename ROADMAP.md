@@ -1,6 +1,6 @@
 # LevelTrail Roadmap
 
-Status as of 2026-11-20. Goal: the leveling tracker people install alongside Questie, used well beyond one character.
+Status as of 2026-12-02. Goal: the leveling tracker people install alongside Questie, used well beyond one character.
 
 ## Released
 
@@ -18,12 +18,12 @@ Status as of 2026-11-20. Goal: the leveling tracker people install alongside Que
 - [x] Tracker options: lock position, scale, choose the lines, hide in combat (1.5.0)
 - [x] Leveling app dropped: the web viewer at bencepo.github.io/leveltrail is the app (decided Nov 2026)
 - UI stays English only, no translations (decided Nov 2026)
+- No further Classic clients (Classic Era, Hardcore, SoD): decided 2026-12-02.
+- [x] Session recap in chat on logout (and at the next login after an instant logout), with a switch in the settings; implemented, waiting for the in-game test (Unreleased)
+- [x] Web viewer: compare characters side by side, share card with pace and zones; implemented, copy `web/index.html` to the site repo after the release (Unreleased)
 
 ## Later
 
-- [ ] Support further Classic clients (Classic Era, Hardcore, Season of Discovery) to reach more players
-- [ ] Web viewer: compare characters side by side, share card with pace and zones
-- [ ] Session recap in chat on logout
 - [x] Stable 1.x release on CurseForge and Wago (1.5.0)
 
 ## Maintenance (ongoing)

@@ -12,7 +12,9 @@
 - **Deaths, gold, repairs.** Per level and per zone; gold per day.
 - **Zones and dungeons.** Online time, XP and deaths per zone; time, XP and loot per dungeon visit.
 - **Library books.** Which of the 40 Forever books are handed in, read from your completed quests.
-- **Several characters.** Each one is kept separately, and the viewer lists your alts.
+- **Session recap.** A short summary of your play session in chat when you log out (or at the next login after an instant logout); can be switched off in the settings.
+- **Several characters.** Each one is kept separately; the viewer lists your alts and compares two or three of them side by side.
+- **Share image.** Your run as an image for Discord, with pace and top zones.
 
 ## How to use
 
