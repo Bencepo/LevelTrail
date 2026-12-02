@@ -1416,7 +1416,7 @@ local EVENTS = { "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "PLAY
   "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "PLAYER_DEAD",
   "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_SYSTEM", "MERCHANT_SHOW", "MERCHANT_CLOSED",
   "CHAT_MSG_LOOT", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "PLAYER_ALIVE", "PLAYER_UNGHOST",
-  "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
+  "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_CAMPING", "PLAYER_QUITING" }
 for _, ev in ipairs(EVENTS) do pcall(eventFrame.RegisterEvent, eventFrame, ev) end
 if eventFrame.RegisterUnitEvent then
   if not pcall(eventFrame.RegisterUnitEvent, eventFrame, "PLAYER_XP_UPDATE", "player") then
@@ -1452,6 +1452,96 @@ local function saveLogoutSession()
   if cur and not sessionExpired(cur) then sessionSave(cur, true) end
 end
 
+---------------------------------------------------------------- session recap in chat (logout and next login)
+-- Chat at the moment of logout is barely seen, so the recap is printed when the logout or
+-- quit countdown starts, and at the next login for a session that ended without one
+-- (instant logout in an inn or a city). Nothing runs outside those events.
+local recap = {}
+
+function recap.on()
+  return not (type(LevelTrailSettings) == "table" and LevelTrailSettings.recap == false)
+end
+
+function recap.coins(c)
+  c = floor(tonumber(c) or 0)
+  local sign = c < 0 and "-" or "+"
+  c = abs(c)
+  if GetCoinTextureString then return sign .. GetCoinTextureString(c) end
+  local g, sv, k = floor(c / 10000), floor((c % 10000) / 100), c % 100
+  if g > 0 then return sign .. thousands(g) .. "g " .. sv .. "s " .. k .. "c" end
+  if sv > 0 then return sign .. sv .. "s " .. k .. "c" end
+  return sign .. k .. "c"
+end
+
+-- Dungeons and raids entered during the session, in the order of the visits.
+function recap.dungeons(s, cur)
+  local names, seen = {}, {}
+  local function add(name)
+    if type(name) == "string" and name ~= "" and not seen[name] then seen[name] = true; names[#names + 1] = name end
+  end
+  for _, d in ipairs(s.dungeons or {}) do
+    if type(d.date) == "string" and type(cur.date) == "string" and d.date >= cur.date then add(d.name) end
+  end
+  local run = s.dungeonRun
+  if run and (run.start or 0) >= cur.start then add(run.name) end
+  return names
+end
+
+-- One line: duration, levels, XP and XP per hour, gold, deaths, kills, quests, dungeons.
+-- live: the session is still running (logout countdown); otherwise its saved last values.
+function recap.text(cur, live)
+  if not cur or not cur.start then return nil end
+  local secs = max(0, (live and time() or (cur.last or cur.start)) - cur.start)
+  local xp = cur.xpGained or 0
+  if secs < 60 and xp == 0 then return nil end
+  local from = cur.level or 0
+  local to = (live and UnitLevel("player")) or cur.lastLevel or from
+  local parts = { hm(secs) }
+  parts[#parts + 1] = (to > from) and ("level " .. from .. " -> " .. to) or ("level " .. to)
+  if xp > 0 then
+    parts[#parts + 1] = thousands(xp) .. " XP" .. (secs >= 300 and (" (" .. thousands(xp / secs * 3600 + 0.5) .. " XP/h)") or "")
+  end
+  local money = live and GetMoney() or cur.lastCopper
+  if money and cur.copper then parts[#parts + 1] = "gold " .. recap.coins(money - cur.copper) end
+  local deaths = cur.deaths or 0
+  parts[#parts + 1] = deaths == 0 and "no deaths" or (deaths .. (deaths == 1 and " death" or " deaths"))
+  if (cur.kills or 0) > 0 then parts[#parts + 1] = thousands(cur.kills) .. " kills" end
+  if (cur.quests or 0) > 0 then parts[#parts + 1] = cur.quests .. (cur.quests == 1 and " quest" or " quests") end
+  local text = tconcat(parts, ", ") .. "."
+  local names = recap.dungeons(store(), cur)
+  if #names > 0 then text = text .. " Dungeons: " .. tconcat(names, ", ") .. "." end
+  return text
+end
+
+-- PLAYER_CAMPING / PLAYER_QUITING: the running session.
+function recap.logout()
+  if not recap.on() then return end
+  pcall(trackXP)
+  local cur = store().session
+  if not cur or sessionExpired(cur) then return end
+  -- both countdown events in a row print once
+  if cur.recapAt and time() - cur.recapAt < 30 then return end
+  local text = recap.text(cur, true)
+  if not text then return end
+  print("|cff7fbf3fLevelTrail|r session: " .. text)
+  cur.recapAt = time()
+end
+
+-- PLAYER_LOGIN, before the snapshot replaces an ended session: its recap, unless it was
+-- printed at logout (a session that went on for more than two minutes after that is shown).
+function recap.login()
+  if not recap.on() then return end
+  local cur = store().session
+  if not cur or not cur.start or not sessionExpired(cur) then return end
+  if cur.recapAt and (cur.last or 0) <= cur.recapAt + 120 then return end
+  local text = recap.text(cur, false)
+  cur.recapAt = max(cur.last or 0, time())
+  if not text then return end
+  local line = "|cff7fbf3fLevelTrail|r Last session (" .. tostring(cur.date) .. "): " .. text
+  -- a moment after login, so it is not lost among the login messages
+  if C_Timer and C_Timer.After then C_Timer.After(5, function() print(line) end) else print(line) end
+end
+
 local function onQuestTurnedInCount()
   local s = store()
   s.questsByLevel = s.questsByLevel or {}
@@ -1466,6 +1556,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     dirty.rep = true
     pcall(mergeEmptyRealm)
     pcall(migrate)
+    pcall(recap.login)
     pcall(snapshot)
     clockZone = currentZone()
     C_Timer.NewTicker(60, onMinuteTick)
@@ -1477,6 +1568,8 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     -- the session as of its last activity, in case the values are gone already
     pcall(saveLogoutSession)
     flushSnapshot(true, true)
+  elseif event == "PLAYER_CAMPING" or event == "PLAYER_QUITING" then
+    pcall(recap.logout)
   elseif event == "PLAYER_REGEN_DISABLED" then
     inCombat = true
     if hudSettings and hudSettings().hideInCombat and hudRefreshShown then pcall(hudRefreshShown) end
@@ -2378,6 +2471,8 @@ local function showOptions()
   win:Header(R, -246, "General")
   win:Check(R, -270, "Minimap button", "Show the LevelTrail button at the minimap. The addon menu next to the minimap has it either way.",
     function() return minimapShown() end, function(v) setMinimapShown(v) end)
+  win:Check(R, -294, "Session recap in chat", "When you log out or quit: time, levels, XP per hour, gold, deaths and dungeons of the play session. Shown at the next login if the logout was instant.",
+    function() return recap.on() end, function(v) LevelTrailSettings.recap = v end)
   local export = win:Button("Export", 100, function() SlashCmdList["LEVELTRAIL"]("") end,
     "Opens the export for the web viewer at bencepo.github.io/leveltrail.")
   export:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 0, -8)
@@ -2615,4 +2710,5 @@ ns.test = {
   migrate = migrate, bankBagIDs = bankBagIDs, store = store, lootQueue = lootQueue, lootReceived = lootReceived,
   lineOrder = lineOrder, moveLine = moveLine, lineSize = lineSize, hudSettings = hudSettings, snapOffset = snapOffset,
   reputation = reputation, talentCount = talentCount, goldDay = goldDay, snapshot = snapshot, dirty = dirty,
+  recap = recap,
 }

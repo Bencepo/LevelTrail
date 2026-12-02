@@ -408,6 +408,107 @@ describe("LevelTrail", function()
 		end)
 	end)
 
+	describe("session recap", function()
+		local printed
+		before_each(function()
+			printed = {}
+			env.print = function(msg) printed[#printed + 1] = msg end
+			env.C_Timer.After = function(_, fn) fn() end
+		end)
+
+		-- a session of 2 hours: level 10 -> 11, 9,000 XP, 1g 50s more, 2 deaths, 40 kills
+		local function play()
+			env.money, env.xp = 10000, 1000
+			T.trackXP()
+			T.sessionGet() -- the login snapshot starts the session
+			for _ = 1, 12 do -- online for 2 hours: the minute clock keeps the session going
+				env.now = env.now + 600
+				T.bump("loot", 0)
+			end
+			env.level, env.xp, env.money = 11, 2400, 25000
+			T.trackXP()
+			T.bump("kills", 40)
+			T.bump("deaths", 2)
+		end
+
+		it("prints the running session when the logout countdown starts", function()
+			play()
+			T.store().dungeons = { { name = "Ragefire Chasm", date = char().session.date } }
+			T.recap.logout()
+			assert.equal(1, #printed)
+			assert.equal("|cff7fbf3fLevelTrail|r session: 2 h 0 min, level 10 -> 11, 9,000 XP (4,500 XP/h), gold +1g 50s 0c, 2 deaths, 40 kills. Dungeons: Ragefire Chasm.", printed[1])
+			-- camping and quitting right after each other print once
+			T.recap.logout()
+			assert.equal(1, #printed)
+		end)
+
+		it("leaves out dungeons of earlier sessions", function()
+			play()
+			T.store().dungeons = { { name = "Ragefire Chasm", date = "2000-01-01 10:00" } }
+			T.recap.logout()
+			assert.is_nil(printed[1]:find("Dungeons", 1, true))
+		end)
+
+		it("shows an ended session once at the next login when logout was instant", function()
+			play()
+			env.now = env.now + 3600 -- logged out without a countdown, back an hour later
+			T.recap.login()
+			assert.equal(1, #printed)
+			assert.truthy(printed[1]:find("Last session (", 1, true))
+			assert.truthy(printed[1]:find("level 10 -> 11, 9,000 XP", 1, true))
+			T.recap.login() -- a /reload: not again
+			assert.equal(1, #printed)
+		end)
+
+		it("does not repeat at login what was shown at logout", function()
+			play()
+			T.recap.logout()
+			env.now = env.now + 3600
+			T.recap.login()
+			assert.equal(1, #printed)
+		end)
+
+		it("shows the session at login when play went on after a cancelled logout", function()
+			play()
+			T.recap.logout()
+			env.now = env.now + 600
+			T.bump("kills") -- still playing: the session goes on
+			env.now = env.now + 3600
+			T.recap.login()
+			assert.equal(2, #printed)
+			assert.truthy(printed[2]:find("41 kills", 1, true))
+		end)
+
+		it("says nothing for a running session at login (a /reload)", function()
+			play()
+			env.now = env.now + 60
+			T.recap.login()
+			assert.equal(0, #printed)
+		end)
+
+		it("is silent when switched off", function()
+			env.LevelTrailSettings = { recap = false }
+			play()
+			T.recap.logout()
+			env.now = env.now + 3600
+			T.recap.login()
+			assert.equal(0, #printed)
+			env.LevelTrailSettings = {}
+			assert.is_true(T.recap.on())
+		end)
+
+		it("skips a session without play", function()
+			T.trackXP()
+			T.recap.logout()
+			assert.equal(0, #printed)
+		end)
+
+		it("formats gold losses and copper", function()
+			assert.equal("-2s 5c", T.recap.coins(-205))
+			assert.equal("+1,234g 0s 0c", T.recap.coins(12340000))
+		end)
+	end)
+
 	describe("formatting", function()
 		it("hours and minutes", function()
 			assert.equal("1 h 30 min", T.hm(5400))
