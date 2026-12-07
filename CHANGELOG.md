@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: gear the game had not loaded yet right after login was saved without name and item level, so the viewer showed "?" for those slots until you changed gear. LevelTrail now reads such items again on the next snapshot (reload, logout or any update).
 - Session recap in chat: when the logout or quit countdown starts, LevelTrail prints a short recap of the play session (time, levels, XP and XP per hour, gold, deaths, kills, quests and dungeons). After an instant logout (inn or city) it is shown once at the next login as "Last session". Switch "Session recap in chat" in the settings, on by default.
 - Web viewer: compare two or three of your characters side by side: level, tracked time, played time to the current level, time on the levels all of them tracked, average and fastest level, XP per hour, deaths, gold and XP sources, plus a chart of the time per level of each character on one axis.
 - Web viewer: the share image shows your pace (XP per hour) and your top three zones; "Copy as text" includes them too.

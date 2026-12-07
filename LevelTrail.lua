@@ -638,18 +638,31 @@ local function itemLevel(link)
   return (try(GetDetailedItemLevelInfo, link))
 end
 
+-- Items the client has not loaded yet (right after login) have no name, level or stats.
+-- Their record is marked partial and the data requested: the next snapshot reads them again.
 local function itemRecord(link, count, loc, id)
   if not link then return nil end
   if loc == nil and id == nil then loc, id = itemEquipLoc(link) end
+  local name, ilvl = itemName(link), itemLevel(link)
+  local partial = name == nil or ilvl == nil or nil
+  if partial and id and C_Item and C_Item.RequestLoadItemDataByID then try(C_Item.RequestLoadItemDataByID, id) end
   return {
     id = id,
     link = link,
-    name = itemName(link),
-    ilvl = itemLevel(link),
+    name = name or tostring(link):match("|h%[(.-)%]|h"),
+    ilvl = ilvl,
     equipLoc = loc,
     count = count,
     stats = itemStats(link),
+    partial = partial,
   }
+end
+
+local function anyPartial(list)
+  for _, it in pairs(list or {}) do
+    if it.partial then return true end
+  end
+  return false
 end
 
 local equipped
@@ -1308,11 +1321,11 @@ local function snapshot(fromLogout)
     s.freeSlots = free
     s.items = items
     s.bagGear = gear
-    dirty.bags = false
+    dirty.bags = anyPartial(gear)
   end
-  if dirty.equip or not s.equipped then
+  if dirty.equip or not s.equipped or anyPartial(s.equipped) then
     s.equipped = equipped()
-    dirty.equip = false
+    dirty.equip = anyPartial(s.equipped)
   end
   if dirty.prof or not s.professions then
     s.professions = professions()
